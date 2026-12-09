@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getSupabaseConfig } from '@/lib/supabase/env';
-import { canAddTradingAccount, getEffectivePlan } from '@/lib/subscriptions';
+import { canAddTradingAccount, getAccountCounts, getEffectivePlan } from '@/lib/subscriptions';
 import type { Subscription } from '@/types/database';
 
 export async function POST() {
@@ -22,19 +22,20 @@ export async function POST() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const [{ data: sub }, { count: accountCount }] = await Promise.all([
+  const [{ data: sub }, { data: existingAccounts }] = await Promise.all([
     supabase.from('subscriptions').select('*').eq('user_id', user.id).maybeSingle(),
     supabase
       .from('trading_accounts')
-      .select('id', { count: 'exact', head: true })
+      .select('id, is_demo')
       .eq('user_id', user.id),
   ]);
 
   const plan = getEffectivePlan(sub as Subscription | null);
-  if (!canAddTradingAccount(plan, accountCount ?? 0)) {
+  const counts = getAccountCounts(existingAccounts ?? []);
+  if (!canAddTradingAccount(plan, counts.totalCount, { isDemo: true, ...counts })) {
     return NextResponse.json(
       {
-        error: `Your ${plan.toUpperCase()} plan account limit has been reached. Upgrade or delete an existing account first.`,
+        error: `Your ${plan.toUpperCase()} plan demo account limit has been reached. Delete an existing demo account or upgrade.`,
       },
       { status: 403 }
     );

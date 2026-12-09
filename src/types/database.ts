@@ -26,6 +26,9 @@ export interface Subscription {
   updated_at: string;
 }
 
+export type ConnectionType = 'manual' | 'statement_import' | 'broker_sync';
+export type ChallengeStage = 'Phase 1' | 'Phase 2' | 'Instant Funded' | 'Custom';
+
 export interface TradingAccount {
   id: string;
   user_id: string;
@@ -47,6 +50,12 @@ export interface TradingAccount {
   min_trading_days: number;
   profit_split_pct: number;
   payout_conditions: string;
+  challenge_stage?: string | null;
+  platform?: string | null;
+  broker_server?: string | null;
+  account_number?: string | null;
+  connection_type?: ConnectionType | null;
+  last_synced_at?: string | null;
   created_at: string;
 }
 

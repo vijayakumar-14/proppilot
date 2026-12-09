@@ -21,6 +21,16 @@ describe('subscriptions & direct UPI deep links', () => {
   it('enforces account and journal limits per subscription tier', () => {
     expect(canAddTradingAccount('free', 0)).toBe(true);
     expect(canAddTradingAccount('free', 1)).toBe(false);
+    // Free tier allows 1 real + 1 demo simultaneously
+    expect(
+      canAddTradingAccount('free', 1, { isDemo: false, realCount: 0, demoCount: 1 })
+    ).toBe(true);
+    expect(
+      canAddTradingAccount('free', 1, { isDemo: true, realCount: 1, demoCount: 0 })
+    ).toBe(true);
+    expect(
+      canAddTradingAccount('free', 2, { isDemo: false, realCount: 1, demoCount: 1 })
+    ).toBe(false);
     expect(canAddTradingAccount('pro', 4)).toBe(true);
     expect(canAddTradingAccount('pro', 5)).toBe(false);
     expect(canAddTradingAccount('premium', 50)).toBe(true);

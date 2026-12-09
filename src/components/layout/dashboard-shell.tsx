@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Plus,
   Settings,
   Shield,
   ShieldCheck,
@@ -23,10 +24,20 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { PropPilotLogo } from '@/components/brand/proppilot-logo';
+import { ActiveAccountProvider, useActiveAccount } from '@/components/accounts/active-account-context';
+import { ConnectAccountModal } from '@/components/accounts/connect-account-modal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
-import type { PlanTier, Profile, Subscription } from '@/types/database';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { ToastProvider } from '@/components/ui/toast';
+import { cn, formatCurrency } from '@/lib/utils';
+import type { PlanTier, Profile, PropFirmConfig, Subscription, TradingAccount } from '@/types/database';
 
 interface NavItem {
   href: string;
@@ -49,7 +60,85 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard/admin', label: 'Admin Desk', shortLabel: 'Admin', icon: ShieldCheck, adminOnly: true },
 ];
 
+function HeaderAccountControls() {
+  const { accounts, activeAccountId, setActiveAccountId, openConnectModal } = useActiveAccount();
+
+  return (
+    <div className="flex items-center gap-2">
+      {accounts.length > 0 && (
+        <div className="hidden md:block w-56">
+          <Select
+            value={activeAccountId}
+            onValueChange={(val) => {
+              if (val === '__connect_new__') {
+                openConnectModal('challenge');
+                return;
+              }
+              setActiveAccountId(val);
+            }}
+          >
+            <SelectTrigger className="h-8 text-xs font-mono">
+              <SelectValue placeholder="Active account" />
+            </SelectTrigger>
+            <SelectContent>
+              {accounts.map((a) => (
+                <SelectItem key={a.id} value={a.id}>
+                  {a.is_demo ? '[DEMO] ' : ''}
+                  {a.name} ({formatCurrency(Number(a.current_balance), 'USD', 0)})
+                </SelectItem>
+              ))}
+              <SelectItem value="__connect_new__" className="text-[#10B981] font-semibold">
+                + Connect Trading Account
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      <Button size="sm" onClick={() => openConnectModal('challenge')} className="h-8 text-xs">
+        <Plus className="h-3.5 w-3.5" />
+        <span className="hidden sm:inline">Connect Trading Account</span>
+        <span className="sm:hidden">Connect</span>
+      </Button>
+    </div>
+  );
+}
+
 export function DashboardShell({
+  profile,
+  subscription,
+  effectivePlan,
+  email,
+  accounts,
+  firms,
+  children,
+}: {
+  profile: Profile | null;
+  subscription: Subscription | null;
+  effectivePlan: PlanTier;
+  email: string;
+  accounts: TradingAccount[];
+  firms: PropFirmConfig[];
+  children: React.ReactNode;
+}) {
+  return (
+    <ToastProvider>
+      <ActiveAccountProvider accounts={accounts} firms={firms} effectivePlan={effectivePlan}>
+        <DashboardShellInner
+          profile={profile}
+          subscription={subscription}
+          effectivePlan={effectivePlan}
+          email={email}
+        >
+          {children}
+        </DashboardShellInner>
+        <ConnectAccountModal />
+      </ActiveAccountProvider>
+    </ToastProvider>
+  );
+}
+
+function DashboardShellInner({
   profile,
   subscription,
   effectivePlan,
@@ -262,6 +351,7 @@ export function DashboardShell({
           </div>
 
           <div className="flex items-center gap-2.5">
+            <HeaderAccountControls />
             {isAdmin && (
               <Link href="/dashboard/admin">
                 <Badge variant="emerald" className="cursor-pointer">
@@ -269,16 +359,11 @@ export function DashboardShell({
                 </Badge>
               </Link>
             )}
-            <Link href="/dashboard/billing">
+            <Link href="/dashboard/billing" className="hidden sm:inline-flex">
               <Badge variant={planBadgeVariant} className="uppercase font-mono cursor-pointer">
                 {effectivePlan} PLAN
               </Badge>
             </Link>
-            {effectivePlan === 'free' && (
-              <Button size="sm" variant="outline" asChild className="hidden sm:inline-flex">
-                <Link href="/dashboard/billing">Upgrade via UPI</Link>
-              </Button>
-            )}
           </div>
         </header>
 

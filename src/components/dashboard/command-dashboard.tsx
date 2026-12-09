@@ -29,8 +29,9 @@ import {
   Wallet,
 } from 'lucide-react';
 import { calculateAccountCompliance, calculateJournalStats } from '@/lib/finance';
-import { canAddTradingAccount, PLAN_DEFINITIONS } from '@/lib/subscriptions';
+import { canAddTradingAccount, getAccountCounts, PLAN_DEFINITIONS } from '@/lib/subscriptions';
 import { formatCurrency, formatPct, formatSignedCurrency, cn } from '@/lib/utils';
+import { useActiveAccount } from '@/components/accounts/active-account-context';
 import { Alert } from '@/components/ui/feedback';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -42,6 +43,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useToast } from '@/components/ui/toast';
 import type { JournalEntry, PlanTier, TradingAccount } from '@/types/database';
 
 export function CommandDashboard({
@@ -54,13 +56,14 @@ export function CommandDashboard({
   effectivePlan: PlanTier;
 }) {
   const router = useRouter();
-  const [selectedAccountId, setSelectedAccountId] = useState<string>(accounts[0]?.id ?? '');
+  const { toast } = useToast();
+  const { activeAccountId, setActiveAccountId, openConnectModal } = useActiveAccount();
   const [creatingDemo, setCreatingDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const activeAccount = useMemo(
-    () => accounts.find((a) => a.id === selectedAccountId) ?? accounts[0] ?? null,
-    [accounts, selectedAccountId]
+    () => accounts.find((a) => a.id === activeAccountId) ?? accounts[0] ?? null,
+    [accounts, activeAccountId]
   );
 
   const accountEntries = useMemo(
@@ -117,21 +120,34 @@ export function CommandDashboard({
       const res = await fetch('/api/demo-account', { method: 'POST' });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? 'Unable to create demo account');
+        const msg = data.error ?? 'Unable to create demo account';
+        setError(msg);
+        toast({ title: 'Demo creation blocked', description: msg, variant: 'error' });
         return;
       }
       if (data.account?.id) {
-        setSelectedAccountId(data.account.id);
+        setActiveAccountId(data.account.id);
       }
+      toast({
+        title: 'Demo Account Ready',
+        description: 'FTMO 100K Demo Account with 5 sample trades is now active.',
+        variant: 'success',
+      });
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create demo account');
+      const msg = err instanceof Error ? err.message : 'Failed to create demo account';
+      setError(msg);
+      toast({ title: 'Error', description: msg, variant: 'error' });
     } finally {
       setCreatingDemo(false);
     }
   }
 
-  const canCreateAnother = canAddTradingAccount(effectivePlan, accounts.length);
+  const counts = getAccountCounts(accounts);
+  const canCreateDemo = canAddTradingAccount(effectivePlan, counts.totalCount, {
+    isDemo: true,
+    ...counts,
+  });
 
   if (!activeAccount || !compliance) {
     return (
@@ -140,7 +156,7 @@ export function CommandDashboard({
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Command Center</h1>
             <p className="text-xs text-[#A1A1AA]">
-              No trading accounts found in PostgreSQL yet. Start cleanly or test with a labeled demo account.
+              No trading accounts found in PostgreSQL yet. Connect your prop firm account or test with a labeled demo account.
             </p>
           </div>
         </div>
@@ -153,15 +169,18 @@ export function CommandDashboard({
               <Activity className="h-6 w-6" />
             </div>
             <div className="max-w-md space-y-2">
-              <h2 className="text-lg font-semibold">Initialize Your First Prop Account</h2>
+              <h2 className="text-lg font-semibold">Connect Your First Trading Account</h2>
               <p className="text-xs text-[#A1A1AA] leading-relaxed">
-                PropPilot never displays fake hardcoded data. Add your real challenge or funded
-                account, or insert a clearly labeled <strong>DEMO</strong> account with sample
-                trades into PostgreSQL to explore the telemetry immediately.
+                PropPilot never displays fake hardcoded data. Connect a prop firm challenge,
+                upload an MT4/MT5 statement, link broker credentials, or insert a clearly labeled{' '}
+                <strong>DEMO</strong> account to test telemetry immediately.
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3">
-              <Button onClick={handleCreateDemo} disabled={creatingDemo}>
+              <Button onClick={() => openConnectModal('challenge')}>
+                <Plus className="h-4 w-4" /> Connect Trading Account
+              </Button>
+              <Button variant="outline" onClick={handleCreateDemo} disabled={creatingDemo}>
                 {creatingDemo ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" /> Creating Demo Account...
@@ -171,11 +190,6 @@ export function CommandDashboard({
                     <FlaskConical className="h-4 w-4" /> Create Demo Account
                   </>
                 )}
-              </Button>
-              <Button variant="outline" asChild>
-                <Link href="/dashboard/accounts">
-                  <Plus className="h-4 w-4" /> Add Custom Prop Account
-                </Link>
               </Button>
             </div>
           </CardContent>
@@ -237,7 +251,16 @@ export function CommandDashboard({
 
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="w-64">
-            <Select value={activeAccount.id} onValueChange={setSelectedAccountId}>
+            <Select
+              value={activeAccount.id}
+              onValueChange={(val) => {
+                if (val === '__connect_new__') {
+                  openConnectModal('challenge');
+                  return;
+                }
+                setActiveAccountId(val);
+              }}
+            >
               <SelectTrigger>
                 <SelectValue placeholder="Select trading account" />
               </SelectTrigger>
@@ -248,18 +271,25 @@ export function CommandDashboard({
                     {acct.name}
                   </SelectItem>
                 ))}
+                <SelectItem value="__connect_new__" className="text-[#10B981] font-semibold">
+                  + Connect Trading Account
+                </SelectItem>
               </SelectContent>
             </Select>
           </div>
 
-          {canCreateAnother && (
+          <Button variant="outline" size="sm" onClick={() => openConnectModal('challenge')}>
+            <Plus className="h-3.5 w-3.5" /> Connect Account
+          </Button>
+
+          {canCreateDemo && (
             <Button variant="outline" size="sm" onClick={handleCreateDemo} disabled={creatingDemo}>
               {creatingDemo ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <FlaskConical className="h-3.5 w-3.5" />
               )}
-              Create Demo Account
+              Create Demo
             </Button>
           )}
 

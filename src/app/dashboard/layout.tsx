@@ -16,6 +16,8 @@ export default async function DashboardLayout({
       subscription={ctx.subscription}
       effectivePlan={ctx.effectivePlan}
       email={ctx.email}
+      accounts={ctx.accounts}
+      firms={ctx.firms}
     >
       {children}
     </DashboardShell>

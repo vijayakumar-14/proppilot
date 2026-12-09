@@ -54,8 +54,22 @@ create table if not exists public.trading_accounts (
   min_trading_days integer not null default 5 check (min_trading_days >= 0),
   profit_split_pct numeric(6,2) not null default 80.00 check (profit_split_pct > 0 and profit_split_pct <= 100),
   payout_conditions text not null default 'Meet profit target, complete minimum trading days, stay within drawdown and consistency limits.',
+  challenge_stage text not null default 'Phase 1',
+  platform text,
+  broker_server text,
+  account_number text,
+  connection_type text not null default 'manual' check (connection_type in ('manual', 'statement_import', 'broker_sync')),
+  last_synced_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+-- Idempotent migration for existing trading_accounts tables
+alter table public.trading_accounts add column if not exists challenge_stage text not null default 'Phase 1';
+alter table public.trading_accounts add column if not exists platform text;
+alter table public.trading_accounts add column if not exists broker_server text;
+alter table public.trading_accounts add column if not exists account_number text;
+alter table public.trading_accounts add column if not exists connection_type text not null default 'manual';
+alter table public.trading_accounts add column if not exists last_synced_at timestamptz;
 
 -- ============================================================================
 -- 4. PROP FIRM CONFIGS (DIRECTORY)
@@ -231,7 +245,10 @@ create trigger trg_prevent_role_escalation
   before update on public.profiles
   for each row execute procedure public.prevent_role_escalation();
 
--- Enforce trading account limits per subscription tier (Free: 1, Pro: 5, Premium: unlimited)
+-- Enforce trading account limits per subscription tier
+-- Free: up to 1 real account + 1 demo account
+-- Pro: up to 5 real accounts + 2 demo accounts
+-- Premium: unlimited
 create or replace function public.enforce_trading_account_limit()
 returns trigger
 language plpgsql
@@ -240,15 +257,25 @@ set search_path = public
 as $$
 declare
   user_plan text;
-  acct_count integer;
+  real_count integer;
+  demo_count integer;
 begin
   user_plan := coalesce(public.get_effective_plan(new.user_id), 'free');
-  select count(*) into acct_count from public.trading_accounts where user_id = new.user_id;
+  select count(*) into real_count from public.trading_accounts where user_id = new.user_id and coalesce(is_demo, false) = false;
+  select count(*) into demo_count from public.trading_accounts where user_id = new.user_id and coalesce(is_demo, false) = true;
 
-  if user_plan = 'free' and acct_count >= 1 then
-    raise exception 'Free plan allows up to 1 trading account. Upgrade to Pro or Premium to add more.';
-  elsif user_plan = 'pro' and acct_count >= 5 then
-    raise exception 'Pro plan allows up to 5 trading accounts. Upgrade to Premium for unlimited accounts.';
+  if coalesce(new.is_demo, false) = true then
+    if user_plan = 'free' and demo_count >= 1 then
+      raise exception 'Free plan allows up to 1 demo account. Delete the existing demo account or upgrade.';
+    elsif user_plan = 'pro' and demo_count >= 2 then
+      raise exception 'Pro plan allows up to 2 demo accounts.';
+    end if;
+  else
+    if user_plan = 'free' and real_count >= 1 then
+      raise exception 'Free plan allows up to 1 real trading account. Upgrade to Pro or Premium to add more.';
+    elsif user_plan = 'pro' and real_count >= 5 then
+      raise exception 'Pro plan allows up to 5 real trading accounts. Upgrade to Premium for unlimited accounts.';
+    end if;
   end if;
 
   if new.high_water_mark is null or new.high_water_mark = 0 then

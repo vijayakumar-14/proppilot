@@ -82,10 +82,35 @@ export function getUpiDeepLink(plan: 'pro' | 'premium'): string {
   return `upi://pay?pa=${PAYEE_UPI_ID}&pn=${PAYEE_NAME}&am=${amount}&cu=INR&tn=${note}`;
 }
 
-export function canAddTradingAccount(plan: PlanTier, currentCount: number): boolean {
+export function canAddTradingAccount(
+  plan: PlanTier,
+  currentCount: number,
+  options?: { isDemo?: boolean; realCount?: number; demoCount?: number }
+): boolean {
+  if (options?.isDemo !== undefined) {
+    const demoLimit = plan === 'free' ? 1 : plan === 'pro' ? 2 : null;
+    const realLimit = PLAN_DEFINITIONS[plan].maxAccounts;
+    if (options.isDemo) {
+      if (demoLimit === null) return true;
+      return (options.demoCount ?? currentCount) < demoLimit;
+    }
+    if (realLimit === null) return true;
+    return (options.realCount ?? currentCount) < realLimit;
+  }
+
   const limit = PLAN_DEFINITIONS[plan].maxAccounts;
   if (limit === null) return true;
   return currentCount < limit;
+}
+
+export function getAccountCounts(accounts: Array<{ is_demo?: boolean | null }>) {
+  let realCount = 0;
+  let demoCount = 0;
+  for (const a of accounts) {
+    if (a.is_demo) demoCount += 1;
+    else realCount += 1;
+  }
+  return { realCount, demoCount, totalCount: accounts.length };
 }
 
 export function canAddJournalEntry(plan: PlanTier, monthlyCount: number): boolean {

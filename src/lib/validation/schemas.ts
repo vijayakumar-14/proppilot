@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const tradingAccountSchema = z.object({
   name: z.string().trim().min(2, 'Account name is required').max(80),
   firm_name: z.string().trim().min(2, 'Prop firm name is required').max(80),
+  is_demo: z.boolean().optional().default(false),
   account_size: z.coerce.number().positive('Account size must be positive'),
   initial_balance: z.coerce.number().positive('Initial balance must be positive'),
   current_balance: z.coerce.number().positive('Current balance must be positive'),
@@ -17,6 +18,39 @@ export const tradingAccountSchema = z.object({
   min_trading_days: z.coerce.number().int().min(0).max(365),
   profit_split_pct: z.coerce.number().positive().max(100),
   payout_conditions: z.string().trim().min(3).max(500),
+  challenge_stage: z.string().trim().max(40).optional(),
+  platform: z.string().trim().max(30).nullable().optional(),
+  broker_server: z.string().trim().max(100).nullable().optional(),
+  account_number: z.string().trim().max(60).nullable().optional(),
+  connection_type: z.enum(['manual', 'statement_import', 'broker_sync']).optional().default('manual'),
+});
+
+export const importedTradeItemSchema = z.object({
+  instrument: z.string().trim().min(1).max(20),
+  direction: z.enum(['BUY', 'SELL']),
+  lotSize: z.coerce.number().positive(),
+  entryPrice: z.coerce.number().positive(),
+  stopLoss: z.coerce.number().positive(),
+  takeProfit: z.coerce.number().positive().nullable().optional(),
+  exitPrice: z.coerce.number().positive(),
+  pnl: z.coerce.number(),
+  rrRatio: z.coerce.number().nullable().optional(),
+  tradedAt: z.string().optional(),
+});
+
+export const createAccountRequestSchema = tradingAccountSchema.extend({
+  metaapi_account_id: z.string().trim().max(120).optional(),
+  metaapi_token: z.string().trim().max(1000).optional(),
+  imported_trades: z.array(importedTradeItemSchema).max(500).optional(),
+});
+
+export const accountSyncSchema = z.object({
+  account_id: z.string().uuid(),
+  current_balance: z.coerce.number().positive().optional(),
+  current_equity: z.coerce.number().positive().optional(),
+  daily_start_balance: z.coerce.number().positive().optional(),
+  metaapi_account_id: z.string().trim().max(120).optional(),
+  metaapi_token: z.string().trim().max(1000).optional(),
 });
 
 export const journalEntrySchema = z.object({
